@@ -7,8 +7,19 @@ Outputs (kept <= 150 KB each via clean vector-raster balance and PNG compression
   1. figures/lambda_qn_bounds_landscape.png
   2. figures/parity_product_structure.png
 """
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
 from pathlib import Path
-import csv
+import shutil
+import subprocess
+import sys
+import tempfile
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -18,54 +29,65 @@ from matplotlib.patches import Patch
 from PIL import Image
 
 
-def save_compact_png(fig, out: Path, dpi: int = 150) -> None:
+MAX_PNG_BYTES = 150 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _load_independent_verify() -> ModuleType:
+    """Load shared strict validator module from verification/independent_verify.py."""
+    mod_path = Path(__file__).resolve().parent.parent / "verification" / "independent_verify.py"
+    spec = importlib.util.spec_from_file_location("_shared_independent_verify", mod_path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Unable to load shared validator module at {mod_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+iv = _load_independent_verify()
+_require = iv._require
+
+
+def save_compact_png(fig: Any, out: Path, dpi: int = 150) -> None:
     """Save figure as a crisp 256-color indexed PNG (<= 150 KB, zero visual degradation)."""
     fig.savefig(out, dpi=dpi, bbox_inches="tight")
     plt.close(fig)
-    img = Image.open(out).convert("RGB")
+    with Image.open(out) as opened:
+        img = opened.convert("RGB")
     q = img.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
     q.save(out, format="PNG", optimize=True)
 
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = REPO_ROOT / "data"
-WITNESS_DIR = REPO_ROOT / "witnesses"
-FIG_DIR = REPO_ROOT / "figures"
-
-
-def load_records(max_n: int = 34):
+def extract_plot_records(
+    records: list[dict[str, Any]],
+    max_n: int = 34,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[str]]:
+    """Extract validated records for 5 <= n <= max_n into numpy arrays."""
     ns, lbs, priors, news, statuses = [], [], [], [], []
-    with (DATA_DIR / "records.csv").open() as f:
-        for row in csv.DictReader(f):
-            n = int(row["n"])
-            if 5 <= n <= max_n:
-                ns.append(n)
-                lbs.append(int(row["lower_bound"]))
-                priors.append(int(row["prior_published_ub"]))
-                news.append(int(row["new_ub"]))
-                statuses.append(row["status"])
+    for row in records:
+        n = row["n"]
+        if 5 <= n <= max_n:
+            ns.append(n)
+            lbs.append(row["lower_bound"])
+            priors.append(row["prior_published_ub"])
+            news.append(row["new_ub"])
+            statuses.append(row["status"])
+    _require(len(ns) == max_n - 4, f"Expected {max_n - 4} plot records, got {len(ns)}")
     return (
-        np.array(ns),
-        np.array(lbs),
-        np.array(priors),
-        np.array(news),
+        np.array(ns, dtype=np.int64),
+        np.array(lbs, dtype=np.int64),
+        np.array(priors, dtype=np.int64),
+        np.array(news, dtype=np.int64),
         statuses,
     )
 
 
-def load_witness(path: Path) -> tuple[int, int, np.ndarray]:
-    tokens = path.read_text().split()
-    assert tokens[0] == "EXPLICIT"
-    n = int(tokens[1])
-    span = int(tokens[2])
-    arr = np.array([int(t) for t in tokens[3:]], dtype=np.int32)
-    assert arr.size == (1 << n)
-    return n, span, arr
-
-
 def compute_edge_gaps(n: int, labels: np.ndarray) -> np.ndarray:
     """Compute exact histogram of |f(u) - f(v)| across all n * 2^(n-1) edges of Q_n."""
+    _require(labels.ndim == 1 and labels.size == (1 << n), f"Invalid label array shape for Q_{n}")
     max_lbl = int(labels.max())
+    min_lbl = int(labels.min())
+    _require(min_lbl == 0 and max_lbl >= 2, f"Invalid label range [{min_lbl}, {max_lbl}]")
     hist = np.zeros(max_lbl + 1, dtype=np.int64)
     idx = np.arange(labels.size, dtype=np.int32)
     for bit in range(n):
@@ -74,13 +96,86 @@ def compute_edge_gaps(n: int, labels: np.ndarray) -> np.ndarray:
         v = u | mask
         gaps = np.abs(labels[u] - labels[v])
         hist += np.bincount(gaps, minlength=max_lbl + 1)
-    assert int(hist.sum()) == (labels.size * n) // 2
-    assert hist[0] == 0 and hist[1] == 0
+    _require(
+        int(hist.sum()) == (labels.size * n) // 2,
+        f"Edge histogram sum {int(hist.sum())} != {(labels.size * n) // 2}",
+    )
+    _require(
+        int(hist[0]) == 0 and int(hist[1]) == 0,
+        f"Forbidden edge gap < 2 detected: hist[0]={int(hist[0])}, hist[1]={int(hist[1])}",
+    )
     return hist
 
 
-def make_bounds_landscape() -> Path:
-    ns, lbs, priors, news, statuses = load_records(34)
+def validate_all_inputs(repo_root: Path) -> dict[str, Any]:
+    """Strictly validate .zenodo.json, all witnesses, and CSVs BEFORE rendering any figure."""
+    witness_dir = repo_root / "witnesses"
+    data_dir = repo_root / "data"
+
+    zenodo = iv.validate_zenodo_json(repo_root / ".zenodo.json")
+
+    q15_info, f15_list = iv.verify_l21_ball_with_labels(
+        witness_dir / "witness_Q15_S25.txt", 15, 25, verbose=False
+    )
+    q16_info, f16_list = iv.verify_l21_ball_with_labels(
+        witness_dir / "witness_Q16_S27.txt", 16, 27, verbose=False
+    )
+    q15_sup_info, f15_sup_list = iv.verify_l21_ball_with_labels(
+        witness_dir / "witness_Q15_S27.txt", 15, 27, verbose=False
+    )
+    q8_13_info, c8_13_list = iv.verify_q2_ball_with_colors(
+        witness_dir / "witness_Q8_sq_13col.txt", 8, 13, verbose=False
+    )
+    q8_14_info, c8_14_list = iv.verify_q2_ball_with_colors(
+        witness_dir / "witness_Q8_sq_14col.txt", 8, 14, verbose=False
+    )
+    q9_14_info, c9_14_list = iv.verify_q2_ball_with_colors(
+        witness_dir / "witness_Q9_sq_14col.txt", 9, 14, verbose=False
+    )
+
+    iv.verify_parity_product_witness(
+        c8_13_list, 3, 26, f15_list, "Q8_sq_13col x Q7 -> Q15_S25"
+    )
+    iv.verify_parity_product_witness(
+        c9_14_list, 3, 28, f16_list, "Q9_sq_14col x Q7 -> Q16_S27"
+    )
+    iv.verify_parity_product_witness(
+        c8_14_list, 3, 28, f15_sup_list, "Q8_sq_14col x Q7 -> Q15_S27"
+    )
+
+    verified = {
+        "Q15_S25": q15_info,
+        "Q16_S27": q16_info,
+        "Q15_S27": q15_sup_info,
+        "Q8_sq_13col": q8_13_info,
+        "Q8_sq_14col": q8_14_info,
+        "Q9_sq_14col": q9_14_info,
+    }
+
+    records = iv.validate_records_csv(data_dir / "records.csv", verified_witnesses=verified)
+    iv.validate_dead_end_ledger_csv(data_dir / "dead_end_ledger.csv", verified_witnesses=verified)
+
+    f15 = np.array(f15_list, dtype=np.int32)
+    f16 = np.array(f16_list, dtype=np.int32)
+    gaps15 = compute_edge_gaps(15, f15)
+    gaps16 = compute_edge_gaps(16, f16)
+
+    return {
+        "zenodo": zenodo,
+        "records": records,
+        "n15": 15,
+        "s15": 25,
+        "f15": f15,
+        "gaps15": gaps15,
+        "n16": 16,
+        "s16": 27,
+        "f16": f16,
+        "gaps16": gaps16,
+    }
+
+
+def make_bounds_landscape(records: list[dict[str, Any]], out: Path) -> Path:
+    ns, lbs, priors, news, statuses = extract_plot_records(records, 34)
 
     plt.rcParams.update(
         {
@@ -140,7 +235,9 @@ def make_bounds_landscape() -> Path:
 
     # Vertical improvement drops
     imp_mask = news < priors
-    for n_val, p_val, u_val, st in zip(ns[imp_mask], priors[imp_mask], news[imp_mask], np.array(statuses)[imp_mask]):
+    for n_val, p_val, u_val, st in zip(
+        ns[imp_mask], priors[imp_mask], news[imp_mask], np.array(statuses)[imp_mask]
+    ):
         col = c_exp if "EXPLICIT" in st else c_dbl
         ax1.vlines(n_val, u_val, p_val, color=col, linewidth=2.0, alpha=0.85, zorder=4)
 
@@ -255,7 +352,9 @@ def make_bounds_landscape() -> Path:
     ax2.plot(ns, r_new, color="#0f172a", linewidth=1.5, zorder=3, label="Updated UB / n")
     ax2.plot(ns, r_lb, linestyle=":", color=c_lb, linewidth=1.4, zorder=2, label="LB / n")
 
-    for n_val, rp, rn, st in zip(ns[imp_mask], r_prior[imp_mask], r_new[imp_mask], np.array(statuses)[imp_mask]):
+    for n_val, rp, rn, st in zip(
+        ns[imp_mask], r_prior[imp_mask], r_new[imp_mask], np.array(statuses)[imp_mask]
+    ):
         col = c_exp if "EXPLICIT" in st else c_dbl
         ax2.vlines(n_val, rn, rp, color=col, linewidth=1.9, alpha=0.85, zorder=4)
 
@@ -297,19 +396,20 @@ def make_bounds_landscape() -> Path:
     ax2.legend(loc="lower left", frameon=True, facecolor="white", edgecolor="#cbd5e1", fontsize=7.8)
 
     fig.tight_layout(pad=1.2, w_pad=1.8)
-    out = FIG_DIR / "lambda_qn_bounds_landscape.png"
     save_compact_png(fig, out, dpi=150)
     return out
 
 
-def make_parity_product_structure() -> Path:
-    n15, s15, f15 = load_witness(WITNESS_DIR / "witness_Q15_S25.txt")
-    n16, s16, f16 = load_witness(WITNESS_DIR / "witness_Q16_S27.txt")
+def make_parity_product_structure(validated: dict[str, Any], out: Path) -> Path:
+    s15 = validated["s15"]
+    f15 = validated["f15"]
+    gaps15 = validated["gaps15"]
+    s16 = validated["s16"]
+    f16 = validated["f16"]
+    gaps16 = validated["gaps16"]
 
     cnt15 = np.bincount(f15, minlength=s15 + 1)
     cnt16 = np.bincount(f16, minlength=s16 + 1)
-    gaps15 = compute_edge_gaps(n15, f15)
-    gaps16 = compute_edge_gaps(n16, f16)
 
     plt.rcParams.update(
         {
@@ -438,19 +538,183 @@ def make_parity_product_structure() -> Path:
     ax_gap.spines["right"].set_visible(False)
     ax_gap.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#cbd5e1", fontsize=8.0)
 
-    out = FIG_DIR / "parity_product_structure.png"
     save_compact_png(fig, out, dpi=150)
     return out
 
 
-def main() -> None:
-    p1 = make_bounds_landscape()
-    p2 = make_parity_product_structure()
-    for p in (p1, p2):
-        sz = p.stat().st_size
-        print(f"[FIGURE] {p.name}: {sz} bytes ({sz / 1024:.1f} KB)")
-        assert sz <= 150 * 1024, f"{p.name} exceeds 150 KB ({sz} bytes)"
+def generate_all_figures(repo_root: Path, output_dir: Path, *, verbose: bool = True) -> list[Path]:
+    """Validate all inputs strictly first, stage both PNGs, check sizes, then publish atomically."""
+    validated = validate_all_inputs(repo_root)
+
+    with tempfile.TemporaryDirectory(prefix="l21_fig_stage_") as stage_str:
+        stage = Path(stage_str)
+        staged_p1 = make_bounds_landscape(validated["records"], stage / "lambda_qn_bounds_landscape.png")
+        staged_p2 = make_parity_product_structure(validated, stage / "parity_product_structure.png")
+
+        for sp in (staged_p1, staged_p2):
+            data = sp.read_bytes()
+            sz = len(data)
+            _require(sz > 0 and data.startswith(PNG_SIGNATURE), f"{sp.name}: invalid PNG output")
+            _require(sz <= MAX_PNG_BYTES, f"{sp.name} exceeds 150 KB ({sz} bytes)")
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        published: list[Path] = []
+        for sp in (staged_p1, staged_p2):
+            tmp_dst = output_dir / f".{sp.name}.tmp.{os.getpid()}"
+            final_dst = output_dir / sp.name
+            shutil.copyfile(sp, tmp_dst)
+            os.replace(tmp_dst, final_dst)
+            sz = final_dst.stat().st_size
+            if verbose:
+                print(f"[FIGURE] {final_dst.name}: {sz} bytes ({sz / 1024:.1f} KB)")
+            published.append(final_dst)
+        return published
+
+
+def _expect_raises(label: str, fn: Any) -> None:
+    try:
+        fn()
+    except ValueError:
+        return
+    raise ValueError(f"Selftest failed: {label} unexpectedly succeeded")
+
+
+def run_selftest(repo_root: Path) -> None:
+    """Pre-validate all shipped inputs, stage-render cleanly, and verify corrupted inputs write nothing."""
+    print("[SELFTEST] Pre-validating clean shipped baseline...")
+    validate_all_inputs(repo_root)
+
+    with tempfile.TemporaryDirectory(prefix="l21_fig_selftest_") as tmp_str:
+        tmp = Path(tmp_str)
+        clean_out = tmp / "clean_out"
+        outs = generate_all_figures(repo_root, clean_out, verbose=True)
+        _require(len(outs) == 2, f"Expected 2 generated PNGs, got {len(outs)}")
+
+        # Prepare temp repo copy for corruption probes
+        tmp_repo = tmp / "repo"
+        (tmp_repo / "data").mkdir(parents=True)
+        (tmp_repo / "witnesses").mkdir(parents=True)
+        shutil.copy2(repo_root / ".zenodo.json", tmp_repo / ".zenodo.json")
+        shutil.copy2(repo_root / "data" / "records.csv", tmp_repo / "data" / "records.csv")
+        shutil.copy2(repo_root / "data" / "dead_end_ledger.csv", tmp_repo / "data" / "dead_end_ledger.csv")
+        for fname in (
+            "witness_Q8_sq_13col.txt",
+            "witness_Q8_sq_14col.txt",
+            "witness_Q9_sq_14col.txt",
+            "witness_Q15_S25.txt",
+            "witness_Q15_S27.txt",
+            "witness_Q16_S27.txt",
+        ):
+            shutil.copy2(repo_root / "witnesses" / fname, tmp_repo / "witnesses" / fname)
+
+        def assert_fails_without_writing(label: str, out_subdir: str) -> None:
+            bad_out = tmp / out_subdir
+            _expect_raises(label, lambda: generate_all_figures(tmp_repo, bad_out, verbose=False))
+            _require(
+                not bad_out.exists() or not any(bad_out.iterdir()),
+                f"{label}: corrupted run wrote output files to {bad_out}",
+            )
+
+        # 1. Corrupted .zenodo.json writes zero PNGs
+        orig_z = (tmp_repo / ".zenodo.json").read_bytes()
+        (tmp_repo / ".zenodo.json").write_bytes(
+            orig_z.decode("utf-8").replace('"v1.0.1"', '"v1.0.0"').encode("utf-8")
+        )
+        assert_fails_without_writing("Corrupted .zenodo.json", "out_bad_zenodo")
+        (tmp_repo / ".zenodo.json").write_bytes(orig_z)
+
+        # 2. Corrupted records.csv writes zero PNGs
+        orig_r = (tmp_repo / "data" / "records.csv").read_bytes()
+        (tmp_repo / "data" / "records.csv").write_bytes(
+            orig_r.decode("utf-8").replace("15,18,30,25,-5,", "15,18,30,24,-6,", 1).encode("utf-8")
+        )
+        assert_fails_without_writing("Corrupted records.csv", "out_bad_records")
+        (tmp_repo / "data" / "records.csv").write_bytes(orig_r)
+
+        # 3. Q15 d=2 violation writes zero PNGs (even before bounds landscape!)
+        q15_path = tmp_repo / "witnesses" / "witness_Q15_S25.txt"
+        orig_q15 = q15_path.read_bytes()
+        q15_hdr, q15_body = iv.split_lf_lines(orig_q15.decode("utf-8"), "q15")
+        q15_vals = [int(t) for t in q15_body.split(" ")]
+        q15_vals[2] = q15_vals[1]
+        iv.write_utf8_lf_text(q15_path, q15_hdr + "\n" + " ".join(str(v) for v in q15_vals) + "\n")
+        assert_fails_without_writing("Q15 d=2 violation", "out_bad_q15_d2")
+        q15_path.write_bytes(orig_q15)
+
+        # 4. Subprocess CLI test propagating -B and -O/-OO flags
+        sub_out = tmp / "sub_out"
+        cmd = [
+            sys.executable,
+            *iv.python_flag_args(),
+            str(Path(__file__).resolve()),
+            "--repo-root",
+            str(tmp_repo),
+            "--output-dir",
+            str(sub_out),
+        ]
+        ok = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        _require(ok.returncode == 0, f"Subprocess figure generation failed: {ok.stderr}")
+        _require((sub_out / "lambda_qn_bounds_landscape.png").is_file(), "Missing landscape PNG")
+        _require((sub_out / "parity_product_structure.png").is_file(), "Missing structure PNG")
+
+        # Mutate Q16 witness and verify CLI exits nonzero and writes nothing to new dir
+        q16_path = tmp_repo / "witnesses" / "witness_Q16_S27.txt"
+        q16_path.write_bytes(q16_path.read_bytes().replace(b"\n", b"\r\n"))
+        sub_bad_out = tmp / "sub_bad_out"
+        bad_cmd = [
+            sys.executable,
+            *iv.python_flag_args(),
+            str(Path(__file__).resolve()),
+            "--repo-root",
+            str(tmp_repo),
+            "--output-dir",
+            str(sub_bad_out),
+        ]
+        bad_proc = subprocess.run(bad_cmd, capture_output=True, text=True, check=False)
+        _require(bad_proc.returncode != 0, "Subprocess succeeded on CRLF Q16 witness")
+        _require(not sub_bad_out.exists(), "Subprocess created output dir on corrupted Q16 witness")
+
+    print("[PASS] ALL FIGURE GENERATOR SELFTESTS PASSED.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate verified hypercube L(2,1) figures.")
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=None,
+        help="Path to repository root (defaults to parent of figures/).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Directory to write PNG figures (defaults to <repo-root>/figures).",
+    )
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Pre-validate all shipped inputs, stage-render cleanly, and verify failure safety.",
+    )
+    args = parser.parse_args(argv)
+    repo_root = (
+        args.repo_root.resolve()
+        if args.repo_root is not None
+        else Path(__file__).resolve().parent.parent
+    )
+    output_dir = (
+        args.output_dir.resolve()
+        if args.output_dir is not None
+        else (repo_root / "figures")
+    )
+
+    if args.selftest:
+        run_selftest(repo_root)
+        return 0
+
+    generate_all_figures(repo_root, output_dir, verbose=True)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
