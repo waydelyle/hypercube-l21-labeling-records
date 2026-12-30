@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.o
+*.out
+*.dSYM/
+.DS_Store
+build/
+tmp/
+*.tmp
+verify_l21_exhaustive
+verify_doubled_squares

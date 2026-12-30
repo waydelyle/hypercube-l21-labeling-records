@@ -1,0 +1,29 @@
+target,parameter_details,method,published_ub_before,attempted_bound,outcome,verification_status,notes
+Q_1,n=1 direct SAT calibration,CaDiCaL direct,2,2 and 1,EXACT_REPRODUCED (SAT 2 / UNSAT 1),EXHAUSTIVE_O_V2_PASS,Positive calibration against Griggs-Yeh (1992)
+Q_2,n=2 direct SAT calibration,CaDiCaL direct,4,4 and 3,EXACT_REPRODUCED (SAT 4 / UNSAT 3),EXHAUSTIVE_O_V2_PASS,Positive calibration against Griggs-Yeh (1992)
+Q_3,n=3 direct SAT calibration,CaDiCaL direct,6,6 and 5,EXACT_REPRODUCED (SAT 6 / UNSAT 5),EXHAUSTIVE_O_V2_PASS,Positive calibration against Griggs-Yeh (1992)
+Q_4,n=4 direct SAT calibration,CaDiCaL direct,7,7 and 6,EXACT_REPRODUCED (SAT 7 / UNSAT 6),EXHAUSTIVE_O_V2_PASS,Positive calibration against Griggs-Yeh (1992)
+Q_5,n=5 direct SAT calibration,CaDiCaL direct,8,8 and 7,EXACT_REPRODUCED (SAT 8 / UNSAT 7),EXHAUSTIVE_O_V2_PASS,Positive calibration against Griggs-Yeh (1992)
+Q_6,n=6 direct SAT calibration,CaDiCaL direct,10,10,REPRODUCED (SAT 10),EXHAUSTIVE_O_V2_PASS,Positive calibration and corruption control passed
+Q_15,r=6 odd_parity linear quotient (20 trials),Linear quotient SAT,30,29 and 25,DEAD_END (NO_SAT),N/A,Random odd_parity gives |D2|=31 forcing K_32 clique (span >= 31)
+Q_12,Q_4^3 mod 16 / Q_6^2 mod 16,Modular product SAT,16,15,DEAD_END (UNSAT on tested splits),N/A,Q_4 mod 16 SAT for {2 6} but remaining diffs UNSAT for Q_6 and Q_5
+Q_12,BIPARTITE_ODD Q_5 mod 16 (K=8),Bipartite-odd SAT,16,15,PROVED_UNSAT (for parity product),CERTIFIED_UNSAT,Proves lambda_odd(Q_5) >= 18
+Q_13,BIPARTITE_ODD Q_6 mod 18 (K=9),Bipartite-odd SAT,18,17,PROVED_UNSAT (for parity product),CERTIFIED_UNSAT,Proves lambda_odd(Q_6) = 20 (SAT at K=10)
+Q_14,BIPARTITE_ODD Q_7 mod 18 (K=9),Bipartite-odd SAT,22,17,PROVED_UNSAT,CERTIFIED_UNSAT,Exact UNSAT via CaDiCaL
+Q_14,BIPARTITE_ODD Q_7 mod 20 and 22 (K=10 and 11),Bipartite-odd SAT + Subcode + Tabu,22,19 and 21,TIMEOUT / TABU_MISS (best_conf=16 at K=11),N/A,Closed-form Theorem 2 gives K=12 (even modulus M=24)
+Q_15,Q_3 x Q_b (r=4) mod 24 and 28,Subgroup modular product SAT,30,23 and 27,DEAD_END (UNSAT for b>=11),N/A,Injective r=4 forced pairs in forbidden 6Z_24 / 7Z_28
+Q_15,Q_1 x Q_14 (r=4) mod 24 26 28 30,Mobius ladder r=4 SAT,30,23 25 27 29,DEAD_END (10m<=3N proves M>=28; TIMEOUT at 28 and 30),N/A,Induced matching bound forces M>=28 for r=4
+Q_7,Direct Q_7 span 12,Tabu + Signed quotient SAT (r=3 4),13,12,DEAD_END (best_conf=12 / NO_SAT),N/A,Open interval [12 13] (Subercaseaux-Heule 2023) unchanged
+Q_8,Direct Q_8 and K_4 x Q_5 span 13,Tabu + Signed quotient SAT (r=3 4),14,13,DEAD_END (best_conf=15 / NO_SAT),N/A,Subercaseaux-Heule (2023) upper bound 14 unchanged
+Q_9,Direct Q_9 and K_4 x Q_6 span 14,Tabu + Signed quotient SAT (r=4),15,14,DEAD_END (best_conf=32 / NO_SAT),N/A,Published upper bound 15 unchanged
+Q_10,Signed quotient SAT (r=4) span 14,Signed quotient SAT,15,14,DEAD_END (NO_SAT),N/A,Published upper bound 15 unchanged
+Q_12,K_8 x Q_5 / X_128 / Y_32 / Signed quot span 15,Tabu + SAT,16,15,DEAD_END (TIMEOUT / best_conf=32),N/A,Published upper bound 16 unchanged
+Q_13,K_8 x Q_6 / X_128 / Y_32 / Signed quot span 17,Tabu + SAT,18,17,DEAD_END (TIMEOUT / best_conf=32),N/A,Published upper bound 18 unchanged
+Q_14,K_8 x Q_7 / X_128 / Y_256 / Y_32 / Signed quot span 19..21,Tabu + SAT,22,19 20 21,DEAD_END (Y32 SAT at 22; TIMEOUT at 21),N/A,Y32 reproduces 22 in closed form 3*(a^b)+p
+Q_8^2,K=13 coloring (for lambda(Q_15)<=25 explicit witness),Orbit reconstruction from Kokkala-Ostergard (arXiv:1509.06913 Table 1; arXiv:1607.01605 p. 11; Math. Comp. 2018),13 (Kokkala-Ostergard 2015/2018),13,RECONSTRUCTED_EXPLICITLY (12x20 + 1x16 partition; deterministic script),EXHAUSTIVE_VERIFIED (256 vertices; 1024 d1; 3584 d2),Saved in witnesses/witness_Q8_sq_13col.txt; prior blind SAT/Tabu search failed to rediscover K=13 from scratch before deterministic orbit reconstruction
+Q_9^2,K=13 coloring (open problem),Subspace-translate packing + CaDiCaL (1600 SAT calls),14 (Lauri 2016),13,DEAD_END (NO_SAT),N/A,Open problem 13 <= chi(Q_9^2) <= 14 (Lauri 2016; Kokkala-Ostergard 2018) remains open
+Q_10^2,K=15 coloring (for lambda(Q_17)<=29),Disjoint packing + Subspace packing + BLS/SA,16 (Hamming),15,DEAD_END (best_conf=74; best_rem=304 TIMEOUT),N/A,Published upper bound chi(Q_10^2)<=16 unchanged
+Q_15,Q_8^2 13-col (Kokkala-Ostergard 2015/2018) x Q_7 bipodd mod 26,Modular Parity Product (Theorems 1 and 2),30 (WGM 1995 / SH 2023),25,IMPROVED_EXPLICIT_WITNESS (span=25 beats 30 by 5),EXHAUSTIVE_O_V2_PASS (32768 vertices; 245760 d1; 1720320 d2),Headline explicit witness saved in witnesses/witness_Q15_S25.txt
+Q_15,Q_8^2 14-col (prior bound Hougardy 1991 / Royle 1993) x Q_7 bipodd mod 28,Tabu Search + Modular Parity Product (Theorems 1 and 2),30 (WGM 1995 / SH 2023),27,SUPERSEDED_INTERMEDIATE_WITNESS (span=27; superseded by span=25),EXHAUSTIVE_O_V2_PASS (32768 vertices; 245760 d1; 1720320 d2),Retained as witnesses/witness_Q15_S27.txt (explicitly superseded by witness_Q15_S25.txt)
+Q_16,Q_9^2 14-col (prior bound Lauri 2016) x Q_7 bipodd mod 28,Disjoint Optimal-Code Packing + CaDiCaL + Modular Parity Product,31 (WGM 1995 / SH 2023),27,IMPROVED_EXPLICIT_WITNESS (span=27 beats 31 by 4),EXHAUSTIVE_O_V2_PASS (65536 vertices; 524288 d1; 3932160 d2),Headline explicit witness saved in witnesses/witness_Q16_S27.txt
+Q_31_to_Q_34,(2m+1)-doubling (Hahn et al. 2002; Ostergard 2004): Q_17^2 26-col x Q_15 mod 52 and Q_19^2 28-col x Q_15 mod 56,Doubling + Modular Parity Product (Theorems 1 2 3),62 (Q_31) and 63 (Q_32 Q_33 Q_34),51 (Q_31 Q_32) and 55 (Q_33 Q_34),IMPROVED_INFINITE_FAMILY,COMPONENTS_EXHAUSTIVELY_VERIFIED (Q_17^2 131072v; Q_19^2 524288v; Q_15 mod 52 and 56),Extends to all j>=0: lambda(Q_{17*2^j-2}) <= 26*2^j-1 and lambda(Q_{18*2^j-2}) <= 28*2^j-1

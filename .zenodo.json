@@ -1,0 +1,22 @@
+{
+  "title": "Improved L(2, 1)-Labeling Spans of Hypercubes: Explicit Witnesses for lambda(Q_15) <= 25 and lambda(Q_16) <= 27 and Infinite Families",
+  "upload_type": "dataset",
+  "description": "Explicit, exhaustively verified L(2, 1)-labeling witnesses establishing upper bounds lambda(Q_15) <= 25 (improving the published bound 30 by 5) and lambda(Q_16) <= 27 (improving the published bound 31 by 4), together with a Modular Parity Product construction, a closed-form Hamming bipartite-odd bound, deterministic reconstruction scripts, independent C++20 and Python verifiers with hostile negative controls, and improved infinite-family upper bounds including lambda(Q_31) <= 51, lambda(Q_32) <= 51, lambda(Q_33) <= 55, and lambda(Q_34) <= 55.",
+  "creators": [
+    {
+      "name": "Lyle, Wayde",
+      "affiliation": "Independent (Isle of Man)",
+      "orcid": "0009-0002-3379-4540"
+    }
+  ],
+  "license": "MIT",
+  "version": "v1.0.0",
+  "keywords": [
+    "L(2,1)-labeling",
+    "hypercube",
+    "graph coloring",
+    "distance-two coloring",
+    "square of hypercube",
+    "exhaustive verification"
+  ]
+}
